@@ -106,6 +106,16 @@ if grep -qE '^[0-9]+ out of [0-9]+ hunks? FAILED' "$work/wineprep.log"; then
     echo "Some of GE's patches did not apply: see $work/wineprep.log" >&2; exit 1
 fi
 
+# What Proton's own build makes next (its Makefile.in, .wine-post-source):
+# the Vulkan headers and thunks, which Valve's Wine does not keep in its tree
+# (configure's makedep stops at a missing wine/vulkan.h without them), then
+# the spec files. make_vulkan reads the vk.xml and video.xml beside it.
+echo "Generating Wine's Vulkan headers" >&2
+(cd "$src/wine" && XDG_CACHE_HOME=$work python3 dlls/winevulkan/make_vulkan -x vk.xml -X video.xml) \
+    > "$work/make_vulkan.log" 2>&1 || { echo "make_vulkan failed: see $work/make_vulkan.log" >&2; exit 1; }
+[[ -f $src/wine/include/wine/vulkan.h ]] || { echo "make_vulkan made no include/wine/vulkan.h: see $work/make_vulkan.log" >&2; exit 1; }
+(cd "$src/wine" && tools/make_specfiles) > "$work/make_specfiles.log" 2>&1 || true
+
 # 3. The view-tree patch, then only the wineserver.
 patch -d "$src/wine" -p1 --forward --dry-run < "$patch" >/dev/null || {
     echo "wineserver-view-tree.patch does not apply to $tag's Wine (it was made for GE-Proton11-14)." >&2
