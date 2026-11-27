@@ -4871,11 +4871,17 @@ impl Host {
         const RESULTS: u64 = 1 << 20;
         let (differs, data) = self.shared_buffer(RESULTS).ok_or_else(windows::core::Error::empty)?;
         name(&differs, || "card compare results".into());
-        // SAFETY: the blob's own bytes; the root signature is inside the
-        // shader.
+        // As the shader's `RS`, made here: Wine's compiler embeds none, and
+        // without it no copy ever went to the card's memory under Proton.
+        use crate::rootsig::Param;
+        let root = crate::rootsig::make(
+            &self.device,
+            &[Param::Constants { register: 0, count: 6 }, Param::Srv(0), Param::Uav(0), Param::Uav(1)],
+            "card compare",
+        )?;
+        // SAFETY: the blob's own bytes.
         unsafe {
             let bytes = std::slice::from_raw_parts(code.GetBufferPointer().cast::<u8>(), code.GetBufferSize());
-            let root: ID3D12RootSignature = self.device.CreateRootSignature(0, bytes)?;
             let pso: ID3D12PipelineState = self.device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
                 CS: D3D12_SHADER_BYTECODE {

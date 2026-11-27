@@ -69,10 +69,11 @@ fn pass(host: &Host) -> Option<&'static Pass> {
     static PASS: OnceLock<Option<Pass>> = OnceLock::new();
     PASS.get_or_init(|| {
         let code = compile(SOURCE, windows::core::s!("main"), windows::core::s!("cs_5_1")).ok()?;
-        // SAFETY: the code lives through the calls; the root signature is
-        // inside it.
+        // As the shader's `RS`, made here: Wine's compiler embeds none.
+        use crate::rootsig::Param;
+        let root = crate::rootsig::make(&host.device, &[Param::Constants { register: 0, count: 5 }, Param::Srv(0), Param::Srv(1), Param::Uav(0)], "upcopy check").ok()?;
+        // SAFETY: the code lives through the calls.
         unsafe {
-            let root: ID3D12RootSignature = host.device.CreateRootSignature(0, &code).ok()?;
             let pso: ID3D12PipelineState = host
                 .device
                 .CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
