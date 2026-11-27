@@ -4844,32 +4844,23 @@ impl Host {
     }
 
     fn make_card_work(&self) -> windows::core::Result<CardWork> {
-        use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
-        use windows::Win32::Graphics::Direct3D::ID3DBlob;
-        let mut code: Option<ID3DBlob> = None;
-        // SAFETY: the source and names live through the call; the out
-        // pointer is ours.
-        unsafe {
-            D3DCompile(
-                CARD_COMPARE.as_ptr().cast(),
-                CARD_COMPARE.len(),
-                windows::core::s!("card compare"),
-                None,
-                None,
-                windows::core::s!("main"),
-                windows::core::s!("cs_5_1"),
-                0,
-                0,
-                &mut code,
-                None,
-            )?;
-        }
-        let code = code.ok_or_else(windows::core::Error::empty)?;
+        // Each step says itself when it fails: under Proton one of them
+        // answered E_FAIL and nothing told which. The compile's own errors
+        // go to the log ([`compile`]).
+        let step = |what: &'static str| move |e: windows::core::Error| {
+            tracing::warn!(error = %e, "card compare: {what} failed");
+            e
+        };
+        let code = compile(CARD_COMPARE, windows::core::s!("main"), windows::core::s!("cs_5_1"))
+            .map_err(step("compiling the shader"))?;
         let list = || self.make_prelude().ok_or_else(windows::core::Error::empty);
         // A megabyte of results: 262,144 pieces, 16 GB of declared ranges
         // in one submission.
         const RESULTS: u64 = 1 << 20;
-        let (differs, data) = self.shared_buffer(RESULTS).ok_or_else(windows::core::Error::empty)?;
+        let (differs, data) = self
+            .shared_buffer(RESULTS)
+            .ok_or_else(windows::core::Error::empty)
+            .map_err(step("making the results buffer"))?;
         name(&differs, || "card compare results".into());
         // As the shader's `RS`, made here: Wine's compiler embeds none, and
         // without it no copy ever went to the card's memory under Proton.
@@ -4878,10 +4869,11 @@ impl Host {
             &self.device,
             &[Param::Constants { register: 0, count: 6 }, Param::Srv(0), Param::Uav(0), Param::Uav(1)],
             "card compare",
-        )?;
-        // SAFETY: the blob's own bytes.
+        )
+        .map_err(step("making the root signature"))?;
+        // SAFETY: the compiled bytes live through the call.
         unsafe {
-            let bytes = std::slice::from_raw_parts(code.GetBufferPointer().cast::<u8>(), code.GetBufferSize());
+            let bytes = &code[..];
             let pso: ID3D12PipelineState = self.device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
                 CS: D3D12_SHADER_BYTECODE {
@@ -4889,7 +4881,8 @@ impl Host {
                     BytecodeLength: bytes.len(),
                 },
                 ..Default::default()
-            })?;
+            })
+            .map_err(step("making the pipeline"))?;
             #[cfg(feature = "diagnostics")]
             name(&pso, || crate::replay::play::COMPARE.into());
             Ok(CardWork {
