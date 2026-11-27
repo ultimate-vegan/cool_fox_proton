@@ -45,6 +45,17 @@ What it took, in the order it was found (each in its own code comment):
   run alike and the title's threads wait for cores behind our pipeline
   workers and streaming. In the `gamemode` group (allowed -10 on Fedora): about
   105 ms a frame against 120, p90 114 against 140. The script says so when off.
+- **The launcher's defaults, caught up with `Play-VIctory.cmd`.** The script
+  had been copied from it at upstream 472e841 and missed what came later:
+  renderer ports 6 and 7, `VICTORY_PIPELINE_WAIT_MS=0` (the code's default
+  holds every frame up to 500 ms for a pipeline still being made, which on a
+  cold vkd3d-proton cache is most of the first start's stutter) and
+  `VICTORY_LIBRARY_STORE_LATER=1`. Ports 1 and 5 now follow the Windows
+  launchers: off on NVIDIA (8 GB cards dropped surfaces, #15), on elsewhere.
+  The driver's own pipeline cache is raised to 10 GiB
+  (`__GL_SHADER_DISK_CACHE_SIZE`, `MESA_SHADER_CACHE_MAX_SIZE`) so later
+  starts do not compile again, and `gamemoderun` wraps the run when it is
+  installed (`VICTORY_GAMEMODE=0`: not). Not yet measured with the title.
 - **Do not change `VICTORY_OUTPUT` on Series S**: any size but 1920x1080 made
   the title divide by zero at +0x28f03e8 while loading (its FidelityFX jitter).
 

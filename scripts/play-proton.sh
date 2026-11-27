@@ -57,24 +57,52 @@ export VICTORY_LOG_FILE
 # VICTORY_GUARD_REST=50000 (50 ms, 3 by default): a change of protection costs
 # far more under Wine (Wine's lock, every core's TLB); a block the title just
 # wrote rests longer: blocks made read-only a frame 861 -> 461, faults 478 -> 364.
+# Synced with the later Play-VIctory.cmd: renderer ports 6 and 7
+# (VICTORY_PORT_GUARD, VICTORY_PORT_JOURNAL; port 6 also stops asking the
+# kernel for view memory it refuses, and under Wine every protection change
+# and write watch waits on one lock), VICTORY_PIPELINE_WAIT_MS=0 (the code's
+# default is 500 ms a frame for a pipeline still being made: on a cold cache
+# under vkd3d-proton, with ~1,300 to make, that is the first start's stutter;
+# draws pop in instead) and VICTORY_LIBRARY_STORE_LATER=1 (no 200 ms waits on
+# a pipeline library save).
 for setting in \
     VICTORY_AMBIENT_AIR=1.5 VICTORY_TEXTURE_NO_WAIT=1 VICTORY_RELAY=2 VICTORY_WIDE_BACK=1 \
     VICTORY_CARD_REHASH_RUNS=1 VICTORY_JOIN_COPIES=1 VICTORY_INDIRECT_WINDOW=1 VICTORY_RELAY_COPY=1 \
     VICTORY_CARD_STEPS=2 VICTORY_INDIRECT_BATCH=2 VICTORY_MAP_THREADS=1 VICTORY_CARD_AWAKE=1 \
     VICTORY_SHOW_AFTER=1 VICTORY_AMBIENT=1 VICTORY_THIN=0 VICTORY_JOIN_PARTS=0 \
-    VICTORY_TEXTURE_GUARD=0 VICTORY_PORT_CONSTANTS=1 VICTORY_PORT_CBV=1 \
+    VICTORY_TEXTURE_GUARD=0 VICTORY_PORT_GUARD=1 VICTORY_PORT_JOURNAL=1 \
+    VICTORY_LIBRARY_STORE_LATER=1 VICTORY_PIPELINE_WAIT_MS=0 \
     VICTORY_UPLOAD_AHEAD=1 VICTORY_LEVELS_ON_DEMAND=1 VICTORY_CARD_BUFFERS_MIN_KB=64 \
     VICTORY_COMMITTED_QUERY=1 VICTORY_HAIR=1 VICTORY_GUARD_REST=50000; do
     name=${setting%%=*}
     [[ -n ${!name:-} ]] || export "$setting"
 done
 [[ -n ${VICTORY_LOG:-} || -n ${RUST_LOG:-} ]] || export VICTORY_LOG=warn
+
+nvidia=0
+[[ -e /proc/driver/nvidia/version ]] && nvidia=1
+# Renderer ports 1 and 5 (constants heap in place, raw constant buffers): on
+# by default as in Play-VIctory-AMD.cmd, but off on NVIDIA as in
+# Play-VIctory.cmd, where on 8 GB cards PORT_CBV dropped road surfaces and the
+# pair raised a C++ exception (#15). Set either to 1 to try them.
+: "${VICTORY_PORT_CONSTANTS:=$(( nvidia ? 0 : 1 ))}"
+: "${VICTORY_PORT_CBV:=$(( nvidia ? 0 : 1 ))}"
+export VICTORY_PORT_CONSTANTS VICTORY_PORT_CBV
+
+# The driver's own cache of compiled Vulkan pipelines: vkd3d-proton hands the
+# driver some 1,300 here, and NVIDIA's default cache (1 GiB, trimmed when full)
+# and Mesa's (1 GiB) drop part of them between runs, so later starts compile
+# again. 10 GiB, and NVIDIA's not trimmed.
+: "${__GL_SHADER_DISK_CACHE_SIZE:=10737418240}"
+: "${__GL_SHADER_DISK_CACHE_SKIP_CLEANUP:=1}"
+: "${MESA_SHADER_CACHE_MAX_SIZE:=10G}"
+export __GL_SHADER_DISK_CACHE_SIZE __GL_SHADER_DISK_CACHE_SKIP_CLEANUP MESA_SHADER_CACHE_MAX_SIZE
 # On an NVIDIA card the title's own upscaler (VICTORY_UPSCALER=6), not
 # FidelityFX's (7, the title's choice on Series S): FidelityFX's is a network
 # of 8-bit dot products, and its eight largest layers took 120 of the 200 ms
 # of an RTX 5060's frame (the prologue: 207 -> 115 ms a frame). It also
 # avoids its divide by zero at output sizes other than 1920x1080.
-if [[ -z ${VICTORY_UPSCALER:-} && -e /proc/driver/nvidia/version ]]; then
+if [[ -z ${VICTORY_UPSCALER:-} ]] && (( nvidia )); then
     export VICTORY_UPSCALER=6
 fi
 
@@ -86,10 +114,16 @@ fi
 # p90 140 -> 114, with it). Fedora's gamemode group is allowed -10.
 if (( $(ulimit -He) <= 20 )); then
     echo "Thread priorities off: RLIMIT_NICE is $(ulimit -He). For about 15 ms a frame less:" >&2
-    echo "  sudo usermod -aG gamemode $USER   (then log in again)" >&2
+    echo "  sudo usermod -aG gamemode ${USER:-$(id -un)}   (then log in again)" >&2
 fi
 
 args=(run "$(win "$title")" --console "${VICTORY_CONSOLE:-series-x}" --execute)
+# gamemode, if installed: the CPU governor at performance and the process's
+# niceness raised while it runs (VICTORY_GAMEMODE=0: not).
+wrap=()
+if [[ ${VICTORY_GAMEMODE:-1} != 0 ]] && command -v gamemoderun >/dev/null; then
+    wrap=(gamemoderun)
+fi
 if [[ ${VICTORY_WINE:-0} != 1 ]] && command -v umu-run >/dev/null; then
     # A GE-Proton whose wineserver keeps views in a tree (docs/linux.md): with
     # the stock one every map and unmap of the title's ~30,000 page views
@@ -97,8 +131,11 @@ if [[ ${VICTORY_WINE:-0} != 1 ]] && command -v umu-run >/dev/null; then
     patched=${STEAM_COMPAT_TOOLS:-$HOME/.local/share/Steam/compatibilitytools.d}/GE-Proton11-14-victory
     [[ -n ${PROTONPATH:-} || ! -x $patched/proton ]] || PROTONPATH=$patched
     export GAMEID=${GAMEID:-umu-default} PROTONPATH=${PROTONPATH:-GE-Proton}
-    exec umu-run "$runner" "${args[@]}"
+    exec "${wrap[@]}" umu-run "$runner" "${args[@]}"
 fi
 command -v wine >/dev/null || { echo "Install umu-launcher (or wine)." >&2; exit 2; }
 echo "umu-run not found (or VICTORY_WINE=1): plain wine, without Proton's vkd3d-proton unless the prefix has it." >&2
-exec wine "$runner" "${args[@]}"
+# Proton turns Wine's debug channels off unless PROTON_LOG is set; plain Wine
+# does not, and its fixme lines cost time on hot paths.
+export WINEDEBUG=${WINEDEBUG:--all}
+exec "${wrap[@]}" wine "$runner" "${args[@]}"
