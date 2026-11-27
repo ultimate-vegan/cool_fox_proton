@@ -134,9 +134,16 @@ if [[ ${VICTORY_WINE:-0} != 1 ]] && command -v umu-run >/dev/null; then
     # A GE-Proton whose wineserver keeps views in a tree (docs/linux.md): with
     # the stock one every map and unmap of the title's ~30,000 page views
     # searches them all while Wine's memory lock is held. Used if installed.
-    patched=${STEAM_COMPAT_TOOLS:-$HOME/.local/share/Steam/compatibilitytools.d}/GE-Proton11-14-victory
-    [[ -n ${PROTONPATH:-} || ! -x $patched/proton ]] || PROTONPATH=$patched
-    if [[ ${PROTONPATH:-} != "$patched" ]]; then
+    # (scripts/build-patched-proton.sh makes it from your GE-Proton: the newest.)
+    patched=$(for dir in ${STEAM_COMPAT_TOOLS:+"$STEAM_COMPAT_TOOLS"} "$HOME/.local/share/Steam/compatibilitytools.d" \
+            "$HOME/.steam/steam/compatibilitytools.d" "$HOME/.steam/root/compatibilitytools.d" \
+            "$HOME/.var/app/com.valvesoftware.Steam/data/Steam/compatibilitytools.d"; do
+            for candidate in "$dir"/GE-Proton*-victory; do
+                if [[ -x $candidate/proton ]]; then printf '%s\n' "$candidate"; fi
+            done
+        done | awk -F/ '{print $NF "\t" $0}' | sort -V -k1,1 | tail -n 1 | cut -f2)
+    [[ -n ${PROTONPATH:-} || -z $patched ]] || PROTONPATH=$patched
+    if [[ -z $patched || ${PROTONPATH:-} != "$patched" ]]; then
         echo "Not the patched wineserver: every map and unmap of the title's views is slow" >&2
         echo "  (in-game frames of a second or more). Build it: scripts/build-patched-proton.sh" >&2
     fi

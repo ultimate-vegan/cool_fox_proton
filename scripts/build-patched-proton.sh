@@ -1,55 +1,75 @@
 #!/usr/bin/env bash
-# Builds GE-Proton11-14-victory: GE-Proton11-14 with a wineserver that keeps a
-# process's memory views in a tree (patches/wineserver-view-tree.patch, see
-# docs/linux.md). Only the wineserver is built (a few minutes); everything
-# else is copied from your GE-Proton11-14. scripts/play-proton.sh uses the
-# result when it is there.
+# Builds <your GE-Proton>-victory, e.g. GE-Proton11-13-victory: your installed
+# GE-Proton with a wineserver that keeps a process's memory views in a tree
+# (patches/wineserver-view-tree.patch, see docs/linux.md). Only the wineserver
+# is built (a few minutes), from the same GE source as your copy; everything
+# else is copied from it. scripts/play-proton.sh uses the result when it is
+# there.
 #
 #   scripts/build-patched-proton.sh
 #
-# Needs: git, gcc, make, flex, bison, autoconf, perl, python3, curl.
-#   Arch:   sudo pacman -S --needed base-devel git flex bison autoconf perl python curl
-#   Fedora: sudo dnf install gcc make git flex bison autoconf perl python3 curl
+# Needs: git, gcc, make, flex, bison, autoconf, perl, python3.
+#   Arch:   sudo pacman -S --needed base-devel git flex bison autoconf perl python
+#   Fedora: sudo dnf install gcc make git flex bison autoconf perl python3
 #
-# GE_PROTON_DIR: your GE-Proton11-14 (else looked for where Steam and umu keep
-# it, else downloaded from its GitHub release). VICTORY_PROTON_BUILD: work
-# folder (default ~/.cache/victory/proton-build). Untested end to end.
+# GE_PROTON_DIR: the GE-Proton to build from (else the newest one where Steam
+# and umu keep them; scripts/play-proton.sh has umu download one on its first
+# run). VICTORY_PROTON_BUILD: work folder (default
+# ~/.cache/victory/proton-build). Untested end to end.
 set -euo pipefail
 
-tag=GE-Proton11-14
 root=$(cd "$(dirname "$0")/.." && pwd)
 patch=$root/patches/wineserver-view-tree.patch
-tools=${STEAM_COMPAT_TOOLS:-$HOME/.local/share/Steam/compatibilitytools.d}
-out=$tools/$tag-victory
+# Where Steam (native or Flatpak) and umu keep compatibility tools.
+places=(${STEAM_COMPAT_TOOLS:+"$STEAM_COMPAT_TOOLS"} "$HOME/.local/share/Steam/compatibilitytools.d"
+    "$HOME/.steam/steam/compatibilitytools.d" "$HOME/.steam/root/compatibilitytools.d"
+    "$HOME/.var/app/com.valvesoftware.Steam/data/Steam/compatibilitytools.d"
+    "$HOME/.local/share/umu/compatibilitytools")
 work=${VICTORY_PROTON_BUILD:-${XDG_CACHE_HOME:-$HOME/.cache}/victory/proton-build}
-mkdir -p "$work" "$tools"
+mkdir -p "$work"
 
-for tool in git gcc make flex bison autoreconf perl python3 curl patch; do
+for tool in git gcc make flex bison autoreconf perl python3 patch; do
     command -v "$tool" >/dev/null || { echo "Missing $tool: see the top of this script." >&2; exit 2; }
 done
 
-# 1. The GE-Proton11-14 to copy.
+# 1. The GE-Proton to copy: the one asked for, else the newest installed
+#    (not one of ours).
 ge=${GE_PROTON_DIR:-}
 if [[ -z $ge ]]; then
-    for candidate in "$tools/$tag" "$HOME/.steam/root/compatibilitytools.d/$tag" \
-        "$HOME/.local/share/umu/compatibilitytools/$tag"; do
-        [[ -x $candidate/proton ]] && { ge=$candidate; break; }
-    done
+    ge=$(for dir in "${places[@]}"; do
+            for candidate in "$dir"/GE-Proton*; do
+                if [[ -x $candidate/proton && $candidate != *-victory ]]; then printf '%s\n' "$candidate"; fi
+            done
+        done | awk -F/ '{print $NF "\t" $0}' | sort -V -k1,1 | tail -n 1 | cut -f2)
 fi
-if [[ -z $ge ]]; then
-    echo "No $tag found: downloading its release." >&2
-    url=https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$tag
-    (cd "$work" && curl -fL --retry 3 -O "$url/$tag.tar.gz" -O "$url/$tag.sha512sum" && sha512sum -c "$tag.sha512sum")
-    tar -xzf "$work/$tag.tar.gz" -C "$tools"
-    ge=$tools/$tag
-fi
+[[ -n $ge ]] || {
+    echo "No GE-Proton found in:" >&2
+    printf '  %s\n' "${places[@]}" >&2
+    echo "Set GE_PROTON_DIR to yours, or run scripts/play-proton.sh once (umu downloads the newest)." >&2
+    exit 2
+}
+ge=$(realpath "$ge")
 [[ -x $ge/files/bin/wineserver ]] || { echo "$ge has no files/bin/wineserver: not a GE-Proton build?" >&2; exit 2; }
-echo "Base: $ge" >&2
+# Its release name, from its own version file ("<time> GE-ProtonX-Y") if it
+# has one, else its folder's less an architecture (GE-Proton11-14-x86_64).
+name=$(basename "$ge")
+tag=$(sed -E 's/-(x86_64|amd64|arm64|aarch64)$//' <<<"$name")
+if [[ -f $ge/version ]]; then
+    named=$(awk '{print $2}' "$ge/version")
+    [[ $named == GE-Proton* ]] && tag=$named
+fi
+git ls-remote --exit-code --tags https://github.com/GloriousEggroll/proton-ge-custom "refs/tags/$tag" >/dev/null || {
+    echo "$ge says it is $tag, which has no tag in GE's repository: set GE_PROTON_DIR to a GE-Proton release." >&2
+    exit 2
+}
+# Beside it, where Steam and play-proton.sh look.
+out=$(dirname "$ge")/$tag-victory
+echo "Base: $ge ($tag)" >&2
 
 # 2. The same Wine source GE built it from: the release's wine and wine-staging
 #    submodules, with the WINE PATCHING part of GE's protonprep script (its
 #    patches change the wineserver protocol: a plain Wine's would not do).
-src=$work/proton-ge-custom
+src=$work/$tag
 if [[ ! -d $src/.git ]]; then
     git clone --depth 1 --branch "$tag" https://github.com/GloriousEggroll/proton-ge-custom "$src"
 fi
@@ -87,6 +107,10 @@ if grep -qE '^[0-9]+ out of [0-9]+ hunks? FAILED' "$work/wineprep.log"; then
 fi
 
 # 3. The view-tree patch, then only the wineserver.
+patch -d "$src/wine" -p1 --forward --dry-run < "$patch" >/dev/null || {
+    echo "wineserver-view-tree.patch does not apply to $tag's Wine (it was made for GE-Proton11-14)." >&2
+    exit 1
+}
 patch -d "$src/wine" -p1 --forward < "$patch"
 build=$work/wine-build
 rm -rf "$build" && mkdir -p "$build"
@@ -101,13 +125,13 @@ echo "Building the wineserver" >&2
 make -C "$build" -j"$(nproc)" server/wineserver > "$build/make.log" 2>&1 || {
     echo "Build failed: see $build/make.log" >&2; exit 1; }
 
-# 4. A copy of GE-Proton11-14 with that wineserver, under its own name so
+# 4. A copy of the GE-Proton with that wineserver, under its own name so
 #    Steam lists both.
 rm -rf "$out"
 cp -a "$ge" "$out"
 install -m 755 "$build/server/wineserver" "$out/files/bin/wineserver"
 if [[ -f $out/compatibilitytool.vdf ]]; then
-    sed -i "s/\"$tag\"/\"$tag-victory\"/g" "$out/compatibilitytool.vdf"
+    sed -i -e "s/\"$name\"/\"$tag-victory\"/g" -e "s/\"$tag\"/\"$tag-victory\"/g" "$out/compatibilitytool.vdf"
 fi
 echo "Installed $out" >&2
 echo "scripts/play-proton.sh uses it from now on. If the title does not start" >&2
