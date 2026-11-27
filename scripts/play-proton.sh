@@ -81,12 +81,15 @@ done
 
 nvidia=0
 [[ -e /proc/driver/nvidia/version ]] && nvidia=1
-# Renderer ports 1 and 5 (constants heap in place, raw constant buffers): on
-# by default as in Play-VIctory-AMD.cmd, but off on NVIDIA as in
-# Play-VIctory.cmd, where on 8 GB cards PORT_CBV dropped road surfaces and the
-# pair raised a C++ exception (#15). Set either to 1 to try them.
-: "${VICTORY_PORT_CONSTANTS:=$(( nvidia ? 0 : 1 ))}"
-: "${VICTORY_PORT_CBV:=$(( nvidia ? 0 : 1 ))}"
+# Renderer ports 1 and 5 (constants heap in place, raw constant buffers): off
+# under Proton on every card. Port 1 hands a second view of the title's
+# memory (a Wine section) to OpenExistingHeapFromAddress1, which vkd3d-proton
+# turns into a Vulkan import of host memory; on an RX 9070 XT (RADV, Mesa
+# 26.3) either port alone left the menus and play black, sound and input
+# working. On NVIDIA they are off on Windows too (Play-VIctory.cmd: dropped
+# surfaces, #15). Set either to 1 to try them.
+: "${VICTORY_PORT_CONSTANTS:=0}"
+: "${VICTORY_PORT_CBV:=0}"
 export VICTORY_PORT_CONSTANTS VICTORY_PORT_CBV
 
 # The driver's own cache of compiled Vulkan pipelines: vkd3d-proton hands the

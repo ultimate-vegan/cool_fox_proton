@@ -50,12 +50,18 @@ What it took, in the order it was found (each in its own code comment):
   renderer ports 6 and 7, `VICTORY_PIPELINE_WAIT_MS=0` (the code's default
   holds every frame up to 500 ms for a pipeline still being made, which on a
   cold vkd3d-proton cache is most of the first start's stutter) and
-  `VICTORY_LIBRARY_STORE_LATER=1`. Ports 1 and 5 now follow the Windows
-  launchers: off on NVIDIA (8 GB cards dropped surfaces, #15), on elsewhere.
+  `VICTORY_LIBRARY_STORE_LATER=1`.
   The driver's own pipeline cache is raised to 10 GiB
   (`__GL_SHADER_DISK_CACHE_SIZE`, `MESA_SHADER_CACHE_MAX_SIZE`) so later
   starts do not compile again, and `gamemoderun` wraps the run when it is
   installed (`VICTORY_GAMEMODE=0`: not). Not yet measured with the title.
+- **Renderer ports 1 and 5 off.** On an RX 9070 XT (RADV, Mesa 26.3,
+  GE-Proton) `VICTORY_PORT_CONSTANTS=1` or `VICTORY_PORT_CBV=1`, either alone,
+  left the menus and play black while sound and input worked. Port 1 opens a
+  second view of the title's memory as a D3D12 heap
+  (`OpenExistingHeapFromAddress1`), which vkd3d-proton imports as Vulkan host
+  memory; that the card does not see the title's writes there is the
+  likeliest cause, not yet confirmed. The script leaves both off on every card.
 - **Do not change `VICTORY_OUTPUT` on Series S**: any size but 1920x1080 made
   the title divide by zero at +0x28f03e8 while loading (its FidelityFX jitter).
 
