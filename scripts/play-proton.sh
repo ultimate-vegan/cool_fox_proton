@@ -118,6 +118,9 @@ if (( $(ulimit -He) <= 20 )); then
 fi
 
 args=(run "$(win "$title")" --console "${VICTORY_CONSOLE:-series-x}" --execute)
+# What the run starts with, so a setting that did not reach it shows here.
+echo "play-proton.sh: starting with:" >&2
+env | grep -E '^(VICTORY_|VKD3D_|PROTON|DXVK_|RADV_|MESA_|__GL_)' | grep -v -E '^VICTORY_(GAME|CACHE|DATA)_DIR=|^VICTORY_LOG_FILE=' | sort | sed 's/^/  /' >&2
 # gamemode, if installed: the CPU governor at performance and the process's
 # niceness raised while it runs (VICTORY_GAMEMODE=0: not).
 wrap=()
