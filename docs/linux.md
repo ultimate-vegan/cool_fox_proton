@@ -31,6 +31,9 @@ What it took, in the order it was found (each in its own code comment):
   a tree as well; built against GE-Proton11-14 and installed as the compat
   tool `GE-Proton11-14-victory`, which `scripts/play-proton.sh` uses when it
   is there. The title's own frame: about 18 ms.
+  `scripts/build-patched-proton.sh` builds it: GE's Wine patches, this patch,
+  and only the wineserver, put into a copy of your GE-Proton11-14 (untested
+  end to end).
 - **Wine's memory lock otherwise.** `QueryWorkingSetEx` holds it while it reads
   `/proc/self/pagemap` (`VICTORY_COMMITTED_QUERY=1`, set by the script); write
   watches are asked in pieces of 8 MiB (`VICTORY_WATCH_CHUNK_MB`).

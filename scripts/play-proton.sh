@@ -136,6 +136,11 @@ if [[ ${VICTORY_WINE:-0} != 1 ]] && command -v umu-run >/dev/null; then
     # searches them all while Wine's memory lock is held. Used if installed.
     patched=${STEAM_COMPAT_TOOLS:-$HOME/.local/share/Steam/compatibilitytools.d}/GE-Proton11-14-victory
     [[ -n ${PROTONPATH:-} || ! -x $patched/proton ]] || PROTONPATH=$patched
+    if [[ ${PROTONPATH:-} != "$patched" ]]; then
+        echo "Not the patched wineserver: every map and unmap of the title's views is slow" >&2
+        echo "  (in-game frames of a second or more). Build it: scripts/build-patched-proton.sh" >&2
+    fi
+    echo "Proton: ${PROTONPATH:-GE-Proton}" >&2
     export GAMEID=${GAMEID:-umu-default} PROTONPATH=${PROTONPATH:-GE-Proton}
     exec "${wrap[@]}" umu-run "$runner" "${args[@]}"
 fi
